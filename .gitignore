@@ -1,0 +1,12 @@
+# data, checkpoints and training logs
+music_model_data_2/
+checkpoints_6_genres/
+checkpoints_12_genres/
+runs/
+genre_index.pkl
+
+# environment and editor
+.venv/
+.vscode/
+__pycache__/
+.ipynb_checkpoints/
