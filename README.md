@@ -4,14 +4,21 @@ A PyTorch convolutional neural network that classifies music into **12 genres** 
 
 Beyond classification, the model's internal embeddings are analysed with UMAP to see how it organises music. The goal is to use these embeddings for audio-based similarity search and recommendations.
 
-## Results (12 genres)
+## Results at a glance
 
-| Metric | Value |
-|---|---|
-| Validation accuracy | **~56%** (55.3% at the final epoch, 57.4% best) |
-| Macro precision | 57.7% |
-| Macro recall | 55.2% |
-| Random-chance baseline | 8.3% |
+| | 6 genres | 12 genres |
+|---|---|---|
+| Genres | rock, reggae, jazz, classical, electronic, hip hop | + indie rock, latin, heavy metal, folk, soul, country |
+| Validation accuracy | 76.2%* | **~56%** (55.3% at the final epoch, 57.4% best) |
+| Train accuracy (epoch 40) | 73.8% | 54.3% |
+| Macro precision / recall | 75.8% / 75.6% | 57.7% / 55.2% |
+| Random-chance baseline | 16.7% | 8.3% |
+
+\* *The 6-genre validation split had an indexing bug: split indices from the filtered dataset were applied to the unfiltered file list. Some validation clips may also appear in training, so treat this number as optimistic. The 12-genre run uses every file, so it isn't affected.*
+
+## 12-genre results
+
+![12-genre confusion matrix](images/confusion_matrix_12_genres.png)
 
 Per-genre recall (the share of each genre classified correctly):
 
@@ -38,21 +45,45 @@ The most distinctive genres sound the least like the others: hip hop (heavy beat
 - Train and validation accuracy stay close together (54% vs 55% at epoch 40), so the model is **not overfitting**.
 - Training loss was still falling at epoch 40, so more epochs would probably bring a small further gain.
 
+## 6-genre results
+
+![6-genre confusion matrix](images/confusion_matrix_6_genres.png)
+
+| Genre | Recall |
+|---|---|
+| reggae | 84% |
+| classical | 83% |
+| jazz | 79% |
+| hip hop | 77% |
+| rock | 73% |
+| electronic | 57% |
+
+- **Jazz is the main point of confusion:** classical → jazz (46), rock → jazz (44) and jazz → classical (31).
+- **Electronic is the weakest genre.** Its errors spread across rock, jazz and hip hop, which fits how broad a range of sounds "electronic" covers.
+- **Going from 6 to 12 genres** lowered accuracy because most of the new genres (indie rock, country, folk, soul, latin) sit *between* the original ones acoustically, which makes the boundaries much harder to draw.
+
 ## What the model learned (UMAP)
 
-Validation clips were embedded with the trained model and projected to 2D with UMAP, comparing two layers:
+Validation clips were embedded with each trained model and projected to 2D with UMAP. Each point is one clip, coloured by its true genre. Two layers are compared:
 
 | Layer | What it shows |
 |---|---|
 | Flattened convolutional features (32,768-d) | One mixed blob. These features are ordered by time, so the same sound at a different moment looks different. |
 | Penultimate layer (512-d) | Clear genre clusters. The classifier head has already turned the timeline into a summary of the whole clip. |
 
-In the penultimate-layer embedding, the model groups genres along musically meaningful lines, **even though nothing in training says that any two genres are related**:
+| | Flattened convolutional features | Penultimate layer |
+|---|---|---|
+| **6 genres** | ![UMAP of convolutional features, 6 genres](images/umap_conv_features_6_genres.png) | ![UMAP of penultimate layer, 6 genres](images/umap_penultimate_6_genres.png) |
+| **12 genres** | ![UMAP of convolutional features, 12 genres](images/umap_conv_features_12_genres.png) | ![UMAP of penultimate layer, 12 genres](images/umap_penultimate_12_genres.png) |
+
+In the penultimate-layer embeddings, the model groups genres along musically meaningful lines, **even though nothing in training says that any two genres are related**:
 - **Acoustic:** classical, jazz, folk
 - **Guitar:** heavy metal, rock, indie rock, country
 - **Groove and beat:** hip hop, latin, electronic, reggae
 
-The same broad layout appears in both the 6-genre and 12-genre models.
+The two models were trained separately but show the same broad layout. Classical sits next to jazz, hip hop next to reggae, and rock apart from both. In the 12-genre model, the new genres fill in the space between the original clusters.
+
+*Notes:* UMAP preserves neighbourhoods, not absolute distances or orientation, so compare which genres are neighbours rather than where they sit on the plot. The 6-genre UMAP shares the caveat on its validation split above.
 
 ## Data
 
@@ -71,7 +102,7 @@ The dataset, checkpoints and TensorBoard logs are not included in this repositor
 - Channels: 1 → 16 → 32 → 64 → 128 → 256 → 512
 - Each block shrinks the time dimension 4×, so 262,144 samples become **64 time steps × 512 features**.
 
-**Classifier head:** flatten (32,768) → `Linear 2048` → `Linear 512` → `Linear 12`, with BatchNorm, ReLU and Dropout(0.5) on the hidden layers.
+**Classifier head:** flatten (32,768) → `Linear 2048` → `Linear 512` → `Linear N` (N = 6 or 12 genres), with BatchNorm, ReLU and Dropout(0.5) on the hidden layers.
 
 About 68M parameters, almost all of them in the first linear layer.
 
@@ -85,7 +116,7 @@ About 68M parameters, almost all of them in the first linear layer.
 | Epochs | 40 |
 | Split | 80/20 random train/validation |
 | Augmentation | Random crop (train), center crop (validation) |
-| Hardware | CUDA GPU, about 4.5 hours for 40 epochs |
+| Hardware | CUDA GPU, about 4.5 hours for 40 epochs (12 genres) |
 
 Tracked in TensorBoard: train and validation loss, train and validation accuracy, and macro precision and recall.
 
@@ -95,7 +126,7 @@ Tracked in TensorBoard: train and validation loss, train and validation accuracy
 - **Test-time multi-crop:** validation currently hears only about 3% of each clip (one center crop). Averaging predictions over several crops should improve accuracy without retraining.
 - **Global average pooling** instead of flattening, to make features independent of when a sound occurs and to cut the parameter count sharply.
 - **Similarity search** on the embeddings (cosine nearest neighbours) for "sounds like this" recommendations.
-- **Split by track ID** and add a held-out test set, so that the validation score is fully independent.
+- **Split by track ID** with a fixed random seed, and add a held-out test set, so that validation scores are fully independent and reproducible.
 - **Baselines:** a mel-spectrogram CNN and a pretrained audio model, for comparison.
 - **Training:** a learning-rate scheduler, more epochs, and class-weighted loss for the imbalanced genres.
 
